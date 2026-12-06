@@ -1,0 +1,47 @@
+name: Validate Packwiz
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    name: Validate Packwiz & Export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install packwiz
+        run: go install github.com/packwiz/packwiz@latest
+
+      - name: Validate all Packwiz versions
+        run: |
+          for dir in Packwiz/*/; do
+            echo "=== Validating ${dir} ==="
+            (
+              cd "$dir"
+              packwiz refresh
+              git diff --exit-code index.toml pack.toml
+              VERSION=$(grep '^version = ' pack.toml | sed 's/version = "\(.*\)"/\1/')
+              MC=$(grep '^minecraft = ' pack.toml | sed 's/minecraft = "\(.*\)"/\1/')
+              packwiz mr export -o "../../Ridiculously.Optimizeds-${VERSION}-mc${MC}.mrpack"
+            )
+          done
+          ls -lh *.mrpack
+
+      - name: Upload .mrpack artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: modpack-mrpack
+          path: "*.mrpack"

@@ -1,19 +1,23 @@
-name: Build and Release
+name: Automatically publish to GitHub & Modrinth
 
 on:
   push:
-    branches:
-      - main
     tags:
       - "v*"
-  pull_request:
-    branches:
-      - main
+  workflow_dispatch:
+    inputs:
+      mc_version:
+        description: "Target Packwiz folder (e.g. 1.21)"
+        required: true
+        default: "1.21"
 
 jobs:
-  check:
-    name: Validate Packwiz & Export
-    runs-on: ubuntu-latest
+  publish:
+    name: Export & Publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,61 +30,64 @@ jobs:
       - name: Install packwiz
         run: go install github.com/packwiz/packwiz@latest
 
-      - name: Verify packwiz index is up to date
+      - name: Locate target Packwiz folder & export .mrpack
+        id: pack
         run: |
-          packwiz refresh
-          git diff --exit-code index.toml pack.toml
+          TAG="${GITHUB_REF_NAME}"
+          TARGET_VER="${TAG#v}"
+          PACK_DIR=""
 
-      - name: Export .mrpack
-        run: |
-          VERSION=$(grep '^version = ' pack.toml | sed 's/version = "\(.*\)"/\1/')
-          packwiz mr export -o "ridiculously-optimizeds-${VERSION}.mrpack"
-          ls -lh "ridiculously-optimizeds-${VERSION}.mrpack"
+          if [ -n "${{ inputs.mc_version }}" ]; then
+            PACK_DIR="Packwiz/${{ inputs.mc_version }}"
+          else
+            for dir in Packwiz/*/; do
+              VER=$(grep '^version = ' "${dir}pack.toml" | sed 's/version = "\(.*\)"/\1/')
+              if [ "$VER" = "$TARGET_VER" ]; then
+                PACK_DIR="${dir%/}"
+                break
+              fi
+            done
+          fi
 
-      - name: Upload .mrpack artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: modpack-mrpack
-          path: "*.mrpack"
+          if [ -z "$PACK_DIR" ] || [ ! -f "$PACK_DIR/pack.toml" ]; then
+            echo "Error: Could not find matching Packwiz folder for ${TAG}"
+            exit 1
+          fi
 
-  release:
-    name: Publish Release
-    needs: check
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+          MC_VERSION=$(grep '^minecraft = ' "$PACK_DIR/pack.toml" | sed 's/minecraft = "\(.*\)"/\1/')
+          PACK_VERSION=$(grep '^version = ' "$PACK_DIR/pack.toml" | sed 's/version = "\(.*\)"/\1/')
+          OUT_FILE="Ridiculously.Optimizeds-${PACK_VERSION}+mc${MC_VERSION}.mrpack"
 
-      - name: Download .mrpack artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: modpack-mrpack
+          echo "pack_dir=${PACK_DIR}" >> "$GITHUB_OUTPUT"
+          echo "mc_version=${MC_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "pack_version=${PACK_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "mrpack_file=${OUT_FILE}" >> "$GITHUB_OUTPUT"
+
+          (
+            cd "$PACK_DIR"
+            packwiz refresh
+            packwiz mr export -o "../../${OUT_FILE}"
+          )
+          ls -lh "${OUT_FILE}"
 
       - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: "*.mrpack"
+          name: "v${{ steps.pack.outputs.pack_version }} (MC ${{ steps.pack.outputs.mc_version }})"
           generate_release_notes: true
-
-      - name: Read Minecraft version from pack.toml
-        id: meta
-        run: |
-          MC_VERSION=$(grep '^minecraft = ' pack.toml | sed 's/minecraft = "\(.*\)"/\1/')
-          echo "mc_version=${MC_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Publish to Modrinth
         if: ${{ env.MODRINTH_TOKEN != '' }}
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-        uses: Kir-Antipov/mc-publish@v3.3
+        uses: Kira-NT/mc-publish@v3.3.2
         with:
           modrinth-id: QXSPxMZl
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          files: "*.mrpack"
-          name: "Ridiculously Optimizeds ${{ github.ref_name }}"
-          version: ${{ github.ref_name }}
+          modrinth-files: "*.mrpack"
+          name: "v${{ steps.pack.outputs.pack_version }} for ${{ steps.pack.outputs.mc_version }}"
+          version: ${{ steps.pack.outputs.pack_version }}
           loaders: fabric
-          game-versions: ${{ steps.meta.outputs.mc_version }}
+          game-versions: ${{ steps.pack.outputs.mc_version }}

@@ -1,0 +1,23 @@
+name: Bug Report
+description: Report a crash, mod conflict, or performance issue
+labels: ["bug"]
+body:
+  - type: input
+    id: pack_version
+    attributes:
+      label: Modpack Version
+      placeholder: "e.g. 1.0.0 (MC 1.21)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug or crash clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Crash Report / Latest Log
+      description: Paste a link (e.g. mclo.gs) or log excerpt if available.
