@@ -1,0 +1,13 @@
+name = "Ridiculously Optimizeds"
+author = "tionoob19"
+version = "1.0.0"
+pack-format = "packwiz:1.1.0"
+
+[index]
+file = "index.toml"
+hash-format = "sha256"
+hash = "1c898f572ac5a8ba6d7fda78ead85bf21b19eaf521cc437840d5166385156298"
+
+[versions]
+fabric = "0.20.1"
+minecraft = "1.21"
